@@ -25,11 +25,11 @@ const W = canvas.width;
 const H = canvas.height;
 
 /* ---------- Geometria de l'escenari ---------- */
-const SEA_LEVEL = H * 0.72;           // y del nivell del mar
-const GROUND_LEVEL = H * 0.78;        // y de la línia de costa al terra
+const SEA_LEVEL = H * 0.72;
+const GROUND_LEVEL = H * 0.78;
 const MOUNTAIN_PEAK_X = W * 0.78;
 const MOUNTAIN_PEAK_Y = H * 0.22;
-const CLOUD_BASE = H * 0.18;          // altura on es formen els núvols
+const CLOUD_BASE = H * 0.22;
 
 /* ---------- Controls ---------- */
 const ui = {
@@ -64,32 +64,21 @@ ui.pause.addEventListener("click", () => {
 /* =========================================================
    FÍSICA — fórmules reals
    ========================================================= */
-
-/* Pressió de vapor de saturació (Magnus-Tetens), kPa */
 function esat(T) {
   return 0.6108 * Math.exp((17.27 * T) / (T + 237.3));
 }
-
-/* Punt de rosada, °C */
 function dewPoint(T, RH) {
   const ea = esat(T) * RH / 100;
   if (ea <= 0) return -100;
   const alpha = Math.log(ea / 0.6108);
   return (237.3 * alpha) / (17.27 - alpha);
 }
-
-/* Calor latent de vaporització, kJ/kg */
 function latentHeat(T) {
   return 2500.8 - 2.36 * T + 0.0016 * T * T - 0.00006 * T * T * T;
 }
-
-/* Pendent de la corba e_s(T), kPa/°C */
 function slopeEs(T) {
   return (4098 * esat(T)) / Math.pow(T + 237.3, 2);
 }
-
-/* Evapotranspiració de referència (Penman simplificada), mm/dia
-   Rn en MJ/m²/dia, u en m/s. */
 function penmanET(T, RH, u, Rn) {
   const D = slopeEs(T);
   const gamma = 0.066;
@@ -103,9 +92,10 @@ function penmanET(T, RH, u, Rn) {
 
 /* =========================================================
    PARTÍCULES
-   estats: 'water' (oceà/riu), 'vapor', 'cloud', 'rain', 'snow',
-           'infil' (sòl), 'runoff', 'transp'
    ========================================================= */
+
+/* Factor global per alentir tot el moviment */
+const SLOW = 0.45;
 
 class Particle {
   constructor(x, y, state) {
@@ -116,56 +106,53 @@ class Particle {
     this.state = state;
     this.life = 0;
     this.size = 2.2;
-    this.cloudGrowth = 0;  // creixement dins el núvol
+    this.cloudGrowth = 0;
+    /* historial per als rastres */
+    this.trail = [];
   }
 
   update(env, dt) {
     this.life += dt;
+    const k = SLOW;
 
     switch (this.state) {
 
       case "water": {
-        // Flotació suau a la superfície de l'oceà
-        const targetY = SEA_LEVEL + Math.sin(this.life * 2 + this.x * 0.05) * 1.5;
-        this.y += (targetY - this.y) * 0.05;
-        this.x += env.surfaceCurrent * dt;
+        const targetY = SEA_LEVEL + Math.sin(this.life * 1.6 + this.x * 0.05) * 1.5;
+        this.y += (targetY - this.y) * 0.04;
+        this.x += env.surfaceCurrent * dt * k;
         if (this.x > W - 5) this.x = W - 5;
 
-        // Probabilitat d'evaporar-se: depèn de T, RH, vent, radiació
-        if (Math.random() < env.evapProb * dt) {
+        if (Math.random() < env.evapProb * dt * 0.6) {
           this.state = "vapor";
-          this.vy = -0.3 - Math.random() * 0.4;
-          this.vx = (Math.random() - 0.3) * 0.4;
+          this.vy = (-0.18 - Math.random() * 0.25) * k * 2;
+          this.vx = (Math.random() - 0.3) * 0.25 * k * 2;
+          this.trail = [];
         }
         break;
       }
 
       case "transp": {
-        // Vapor emès per fulles d'arbres
-        this.vy = -0.4 - Math.random() * 0.3;
-        this.vx = env.windVec * 0.6 + (Math.random() - 0.5) * 0.3;
+        this.vy = (-0.25 - Math.random() * 0.2) * k * 2;
+        this.vx = env.windVec * 0.4 * k * 2 + (Math.random() - 0.5) * 0.2 * k * 2;
         this.state = "vapor";
         break;
       }
 
       case "vapor": {
-        // Puja per flotabilitat tèrmica + arrossegament del vent
-        this.vy += -0.015 * dt * env.buoyancy;
+        this.vy += -0.006 * dt * env.buoyancy * k;
         this.vy *= 0.99;
-        this.vx += env.windVec * 0.02 * dt;
-        this.vx *= 0.98;
-        this.x += this.vx * dt * 60;
-        this.y += this.vy * dt * 60;
+        this.vx += env.windVec * 0.012 * dt * k;
+        this.vx *= 0.985;
+        this.x += this.vx * dt * 60 * k;
+        this.y += this.vy * dt * 60 * k;
 
-        // Quan arriba al nivell de condensació i hi ha prou HR → núvol
-        if (this.y < CLOUD_BASE + 20 && env.canCondense) {
+        if (this.y < CLOUD_BASE + 25 && env.canCondense) {
           this.state = "cloud";
           this.size = 2.8;
           this.cloudGrowth = 0;
         }
-        // Si surt per dalt sense condensar, recicla
         if (this.y < -10) this.respawn(env);
-        // Si torna a baixar (poca flotabilitat) i toca l'oceà
         if (this.y > SEA_LEVEL - 2) {
           this.state = "water";
         }
@@ -173,22 +160,19 @@ class Particle {
       }
 
       case "cloud": {
-        // Movent-se amb el vent dins el núvol
-        this.vx = env.windVec * 0.4;
-        this.vy = Math.sin(this.life * 0.5) * 0.1;
-        this.x += this.vx * dt * 60;
-        this.y += this.vy * dt * 60;
-        this.y = CLOUD_BASE + Math.sin(this.x * 0.02 + this.life) * 22;
-        this.cloudGrowth += dt * env.coalescence;
+        this.vx = env.windVec * 0.25 * k;
+        this.vy = Math.sin(this.life * 0.4) * 0.06;
+        this.x += this.vx * dt * 60 * k;
+        this.y = CLOUD_BASE + Math.sin(this.x * 0.018 + this.life * 0.5) * 24;
+        this.cloudGrowth += dt * env.coalescence * 0.6;
 
-        // Creixement → precipitació
-        if (this.cloudGrowth > 4 && Math.random() < 0.02 * env.precipProb) {
+        if (this.cloudGrowth > 5 && Math.random() < 0.012 * env.precipProb) {
           this.state = env.temp < 0 ? "snow" : "rain";
-          this.vy = env.temp < 0 ? 0.6 : 1.2;
-          this.vx = env.windVec * 0.3;
+          this.vy = env.temp < 0 ? 0.35 : 0.7;
+          this.vx = env.windVec * 0.2 * k;
           this.size = 2.6;
+          this.trail = [];
         }
-        // Sortida pels costats
         if (this.x > W + 10) this.x = -10;
         if (this.x < -10) this.x = W + 10;
         break;
@@ -196,32 +180,36 @@ class Particle {
 
       case "rain":
       case "snow": {
-        // Caiguda (Stokes-like) amb vent
-        const term = this.state === "rain" ? 2.8 : 0.9;
-        this.vy += 0.03 * dt;
+        const term = this.state === "rain" ? 1.6 : 0.5;
+        this.vy += 0.015 * dt;
         this.vy = Math.min(this.vy, term);
-        this.vx = env.windVec * (this.state === "snow" ? 0.6 : 0.25)
-                  + Math.sin(this.life * 3) * 0.05;
-        this.x += this.vx * dt * 60;
-        this.y += this.vy * dt * 60;
+        this.vx = env.windVec * (this.state === "snow" ? 0.4 : 0.18) * k
+                  + Math.sin(this.life * 2.5) * 0.03;
+        this.x += this.vx * dt * 60 * k;
+        this.y += this.vy * dt * 60 * k;
+
+        /* rastre per a la pluja */
+        if (this.state === "rain") {
+          this.trail.push([this.x, this.y]);
+          if (this.trail.length > 5) this.trail.shift();
+        }
 
         const groundY = getGroundY(this.x);
         if (this.y >= groundY) {
           this.y = groundY;
-          // Decideix: infiltració, escorrentia, oceà, vegetació
+          this.trail = [];
           if (this.x > W * 0.55) {
-            // Sòl: probabilitat depenent de la textura (model simple)
             if (Math.random() < 0.5) {
               this.state = "infil";
-              this.vy = 0.15;
+              this.vy = 0.08;
               this.vx = 0;
             } else {
               this.state = "runoff";
-              this.vx = -0.6;
-              this.vy = 0.05;
+              this.vx = -0.35;
+              this.vy = 0.03;
             }
           } else {
-            this.state = "water";  // cau directe al mar
+            this.state = "water";
             this.y = SEA_LEVEL;
           }
         }
@@ -229,14 +217,12 @@ class Particle {
       }
 
       case "infil": {
-        // Aigua filtrant-se cap a l'aqüífer (Darcy: velocitat baixa)
-        this.vy = 0.08 + Math.random() * 0.05;
-        this.vx = -0.05;  // lleu deriva cap al riu
-        this.x += this.vx * dt * 60;
-        this.y += this.vy * dt * 60;
+        this.vy = 0.04 + Math.random() * 0.025;
+        this.vx = -0.025;
+        this.x += this.vx * dt * 60 * k;
+        this.y += this.vy * dt * 60 * k;
         if (this.y > H - 18) {
-          // Arribada al nivell freàtic → reapareix al riu (flux base)
-          if (Math.random() < 0.005) {
+          if (Math.random() < 0.004) {
             this.state = "runoff";
             this.x = Math.max(20, this.x - 50);
             this.y = getGroundY(this.x) - 2;
@@ -247,15 +233,12 @@ class Particle {
       }
 
       case "runoff": {
-        // Escorrentia superficial seguint el pendent (Manning simplificat)
         const groundY = getGroundY(this.x);
         this.y = groundY - 1;
-        // Velocitat proporcional al pendent
         const slope = (getGroundY(this.x + 5) - getGroundY(this.x - 5)) / 10;
-        this.vx = -1.6 - slope * 6;
-        this.x += this.vx * dt * 60;
+        this.vx = -0.85 - slope * 3;
+        this.x += this.vx * dt * 60 * k;
         if (this.x < W * 0.42) {
-          // Entra al riu, després al mar
           this.state = "water";
           this.x = Math.max(this.x, 10);
           this.y = SEA_LEVEL;
@@ -264,49 +247,75 @@ class Particle {
       }
     }
 
-    // Re-spawn si surt de la pantalla
     if (this.x < -20 || this.x > W + 20 || this.y > H + 20) {
       this.respawn(env);
     }
   }
 
   respawn(env) {
-    // Genera al mar (la gran majoria d'evaporació és oceànica)
     this.state = "water";
     this.x = 10 + Math.random() * (W * 0.42 - 20);
     this.y = SEA_LEVEL + Math.random() * 8;
     this.vx = 0;
     this.vy = 0;
     this.cloudGrowth = 0;
+    this.trail = [];
   }
 
   draw(ctx) {
     const colors = {
-      water:  "rgba(100, 180, 230, 0.85)",
-      vapor:  "rgba(200, 230, 250, 0.55)",
-      cloud:  "rgba(240, 248, 255, 0.9)",
-      rain:   "rgba(120, 200, 255, 0.95)",
-      snow:   "rgba(255, 255, 255, 0.95)",
-      infil:  "rgba(100, 160, 210, 0.8)",
-      runoff: "rgba(120, 200, 240, 0.95)",
-      transp: "rgba(180, 230, 200, 0.7)",
+      water:  "rgba(140, 210, 240, 0.9)",
+      vapor:  "rgba(220, 240, 255, 0.45)",
+      cloud:  "rgba(255, 255, 255, 0.85)",
+      rain:   "rgba(160, 220, 255, 0.95)",
+      snow:   "rgba(255, 255, 255, 0.98)",
+      infil:  "rgba(120, 180, 220, 0.85)",
+      runoff: "rgba(150, 215, 245, 0.95)",
+      transp: "rgba(200, 240, 210, 0.6)",
     };
-    ctx.fillStyle = colors[this.state] || "#fff";
 
     if (this.state === "rain") {
-      // Gota allargada
+      /* rastre */
+      if (this.trail.length > 1) {
+        ctx.strokeStyle = "rgba(160, 220, 255, 0.35)";
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(this.trail[0][0], this.trail[0][1]);
+        for (let i = 1; i < this.trail.length; i++) {
+          ctx.lineTo(this.trail[i][0], this.trail[i][1]);
+        }
+        ctx.stroke();
+      }
+      ctx.fillStyle = colors.rain;
       ctx.beginPath();
-      ctx.ellipse(this.x, this.y, 1.2, 3.5, 0, 0, 2 * Math.PI);
+      ctx.ellipse(this.x, this.y, 1.1, 3.2, 0, 0, 2 * Math.PI);
       ctx.fill();
     } else if (this.state === "snow") {
+      ctx.fillStyle = colors.snow;
       ctx.beginPath();
       ctx.arc(this.x, this.y, 1.8, 0, 2 * Math.PI);
       ctx.fill();
     } else if (this.state === "cloud") {
+      /* glow tou */
+      const r = 5 + this.cloudGrowth * 0.45;
+      const g = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, r);
+      g.addColorStop(0, "rgba(255, 255, 255, 0.85)");
+      g.addColorStop(0.6, "rgba(245, 250, 255, 0.55)");
+      g.addColorStop(1, "rgba(230, 240, 250, 0)");
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(this.x, this.y, 4 + this.cloudGrowth * 0.4, 0, 2 * Math.PI);
+      ctx.arc(this.x, this.y, r, 0, 2 * Math.PI);
+      ctx.fill();
+    } else if (this.state === "vapor") {
+      const g = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, 5);
+      g.addColorStop(0, "rgba(220, 240, 255, 0.55)");
+      g.addColorStop(1, "rgba(220, 240, 255, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 5, 0, 2 * Math.PI);
       ctx.fill();
     } else {
+      ctx.fillStyle = colors[this.state] || "#fff";
       ctx.beginPath();
       ctx.arc(this.x, this.y, this.size, 0, 2 * Math.PI);
       ctx.fill();
@@ -315,21 +324,17 @@ class Particle {
 }
 
 /* =========================================================
-   ESCENARI — funcions de forma del terreny
+   ESCENARI — geometria
    ========================================================= */
 
-/* Retorna l'altura del terra a una x donada */
 function getGroundY(x) {
-  if (x < W * 0.42) return SEA_LEVEL;       // mar
-  if (x < W * 0.46) return GROUND_LEVEL;    // platja
-  // Vessant fins al cim a x≈0.78W i baixada
+  if (x < W * 0.42) return SEA_LEVEL;
+  if (x < W * 0.46) return GROUND_LEVEL;
   const xn = (x - W * 0.46) / (W * 0.54);
-  // Funció de muntanya: pujada fins a pic i baixada lleugera
   const peakX = (MOUNTAIN_PEAK_X - W * 0.46) / (W * 0.54);
   let h;
   if (xn < peakX) {
-    h = (xn / peakX);
-    h = Math.pow(h, 1.2);
+    h = Math.pow(xn / peakX, 1.25);
   } else {
     h = 1 - 0.4 * ((xn - peakX) / (1 - peakX));
   }
@@ -338,79 +343,129 @@ function getGroundY(x) {
 }
 
 /* =========================================================
+   ESTRELLES (per quan és nit)
+   ========================================================= */
+const stars = [];
+for (let i = 0; i < 80; i++) {
+  stars.push({
+    x: Math.random() * W,
+    y: Math.random() * SEA_LEVEL * 0.7,
+    r: Math.random() * 1.2 + 0.3,
+    tw: Math.random() * Math.PI * 2,
+  });
+}
+
+/* =========================================================
    DIBUIX DE L'ESCENARI
    ========================================================= */
 
 function drawScene(env) {
-  // Cel: tint depèn de l'hora/temperatura
-  const skyTop = env.sol > 600
-    ? `rgb(${20 + env.warmth*30}, ${50 + env.warmth*30}, ${100 - env.warmth*20})`
-    : `rgb(20, 40, 70)`;
-  const skyBot = `rgb(${100 + env.warmth*40}, ${160}, ${200 - env.warmth*20})`;
+  /* ---------- CEL amb gradient suau ---------- */
+  const night = Math.max(0, 1 - env.sol / 400);
+  const day = 1 - night;
+  const r1 = Math.round(15 + day * 70 + env.warmth * 40);
+  const g1 = Math.round(30 + day * 110);
+  const b1 = Math.round(60 + day * 130);
+  const r2 = Math.round(80 + day * 80 + env.warmth * 60);
+  const g2 = Math.round(120 + day * 60);
+  const b2 = Math.round(170 + day * 30 - env.warmth * 20);
   const grad = ctx.createLinearGradient(0, 0, 0, SEA_LEVEL);
-  grad.addColorStop(0, skyTop);
-  grad.addColorStop(1, skyBot);
+  grad.addColorStop(0, `rgb(${r1},${g1},${b1})`);
+  grad.addColorStop(1, `rgb(${r2},${g2},${b2})`);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, SEA_LEVEL);
 
-  // Sol
-  const sunX = W * 0.15;
-  const sunY = H * 0.15;
-  const sunR = 28 + env.sol * 0.012;
-  const sunGrad = ctx.createRadialGradient(sunX, sunY, 5, sunX, sunY, sunR * 2.5);
-  sunGrad.addColorStop(0, "rgba(255, 235, 130, 1)");
-  sunGrad.addColorStop(0.3, "rgba(255, 200, 80, 0.6)");
-  sunGrad.addColorStop(1, "rgba(255, 180, 60, 0)");
-  ctx.fillStyle = sunGrad;
+  /* ---------- ESTRELLES si fa nit ---------- */
+  if (night > 0.2) {
+    for (const s of stars) {
+      const tw = 0.6 + 0.4 * Math.sin(env.time * 2 + s.tw);
+      ctx.fillStyle = `rgba(255, 250, 220, ${night * tw})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+
+  /* ---------- SOL amb corona ---------- */
+  const sunX = W * 0.14;
+  const sunY = H * 0.16;
+  const sunR = 26 + env.sol * 0.011;
+  /* corona externa */
+  const corona = ctx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, sunR * 4);
+  corona.addColorStop(0, `rgba(255, 240, 160, ${0.55 * day})`);
+  corona.addColorStop(0.4, `rgba(255, 210, 110, ${0.25 * day})`);
+  corona.addColorStop(1, "rgba(255, 200, 80, 0)");
+  ctx.fillStyle = corona;
   ctx.beginPath();
-  ctx.arc(sunX, sunY, sunR * 2.5, 0, 2 * Math.PI);
+  ctx.arc(sunX, sunY, sunR * 4, 0, 2 * Math.PI);
   ctx.fill();
-  ctx.fillStyle = "rgba(255, 240, 160, 1)";
+  /* disc */
+  const disc = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunR);
+  disc.addColorStop(0, "rgba(255, 252, 220, 1)");
+  disc.addColorStop(1, "rgba(255, 220, 120, 0.95)");
+  ctx.fillStyle = disc;
   ctx.beginPath();
   ctx.arc(sunX, sunY, sunR, 0, 2 * Math.PI);
   ctx.fill();
 
-  // Fletxes de radiació solar (intensitat)
-  if (env.sol > 200) {
-    ctx.strokeStyle = `rgba(255, 220, 120, ${env.sol / 1500})`;
-    ctx.lineWidth = 1.2;
-    for (let i = 0; i < 6; i++) {
-      const ang = -Math.PI / 2 + i * 0.5 + 0.3;
-      ctx.beginPath();
-      ctx.moveTo(sunX + Math.cos(ang) * sunR,
-                 sunY + Math.sin(ang) * sunR);
-      ctx.lineTo(sunX + Math.cos(ang) * sunR * 3,
-                 sunY + Math.sin(ang) * sunR * 3);
-      ctx.stroke();
-    }
-  }
+  /* ---------- MUNTANYES ---------- */
+  /* muntanya llunyana (silueta) */
+  ctx.fillStyle = `rgba(60, 80, 100, ${0.5 + day * 0.2})`;
+  ctx.beginPath();
+  ctx.moveTo(0, SEA_LEVEL);
+  ctx.lineTo(W * 0.18, SEA_LEVEL - 60);
+  ctx.lineTo(W * 0.28, SEA_LEVEL - 30);
+  ctx.lineTo(W * 0.35, SEA_LEVEL - 80);
+  ctx.lineTo(W * 0.42, SEA_LEVEL);
+  ctx.closePath();
+  ctx.fill();
 
-  // Oceà
+  /* ---------- OCEÀ ---------- */
   const oceanGrad = ctx.createLinearGradient(0, SEA_LEVEL, 0, H);
-  oceanGrad.addColorStop(0, "#1e5a85");
-  oceanGrad.addColorStop(1, "#0a2e4a");
+  oceanGrad.addColorStop(0, "#2a6e9a");
+  oceanGrad.addColorStop(0.5, "#1e527a");
+  oceanGrad.addColorStop(1, "#0a2a44");
   ctx.fillStyle = oceanGrad;
   ctx.fillRect(0, SEA_LEVEL, W * 0.44, H - SEA_LEVEL);
 
-  // Onades
-  ctx.strokeStyle = "rgba(180, 220, 245, 0.5)";
+  /* reflexos del sol a l'aigua */
+  if (day > 0.3) {
+    const refX = sunX;
+    const refGrad = ctx.createLinearGradient(refX, SEA_LEVEL, refX, H * 0.95);
+    refGrad.addColorStop(0, `rgba(255, 240, 180, ${0.35 * day})`);
+    refGrad.addColorStop(1, "rgba(255, 240, 180, 0)");
+    ctx.fillStyle = refGrad;
+    for (let i = 0; i < 8; i++) {
+      const yy = SEA_LEVEL + 12 + i * 18;
+      const ww = 70 - i * 4;
+      const offs = Math.sin(env.time * 1.2 + i * 0.7) * 6;
+      ctx.fillRect(refX - ww / 2 + offs, yy, ww, 3);
+    }
+  }
+
+  /* onades subtils */
+  ctx.strokeStyle = `rgba(200, 230, 250, ${0.25 + day * 0.2})`;
   ctx.lineWidth = 1;
-  for (let i = 0; i < 5; i++) {
-    const y = SEA_LEVEL + 10 + i * 18;
+  for (let i = 0; i < 6; i++) {
+    const y = SEA_LEVEL + 8 + i * 16;
     ctx.beginPath();
-    for (let x = 0; x < W * 0.44; x += 12) {
-      const yy = y + Math.sin((x + env.time * 30) * 0.08) * 2;
+    for (let x = 0; x < W * 0.44; x += 10) {
+      const yy = y + Math.sin((x + env.time * 25) * 0.06) * 1.8;
       if (x === 0) ctx.moveTo(x, yy);
       else ctx.lineTo(x, yy);
     }
     ctx.stroke();
   }
 
-  // Terra / muntanya — siluetes per capes
-  ctx.fillStyle = "#3a5a3a";
+  /* ---------- TERRA amb gradient ---------- */
+  const groundGrad = ctx.createLinearGradient(0, MOUNTAIN_PEAK_Y, 0, H);
+  groundGrad.addColorStop(0, "#4a6a4a");
+  groundGrad.addColorStop(0.5, "#3a5a3a");
+  groundGrad.addColorStop(1, "#2a3e2a");
+  ctx.fillStyle = groundGrad;
   ctx.beginPath();
   ctx.moveTo(W * 0.42, SEA_LEVEL);
-  for (let x = W * 0.42; x <= W; x += 4) {
+  for (let x = W * 0.42; x <= W; x += 3) {
     ctx.lineTo(x, getGroundY(x));
   }
   ctx.lineTo(W, H);
@@ -418,11 +473,14 @@ function drawScene(env) {
   ctx.closePath();
   ctx.fill();
 
-  // Roca a la part alta de la muntanya
-  ctx.fillStyle = "#5a5a5a";
+  /* roca de la part alta */
+  const rockGrad = ctx.createLinearGradient(0, MOUNTAIN_PEAK_Y, 0, H * 0.5);
+  rockGrad.addColorStop(0, "#7a7a7a");
+  rockGrad.addColorStop(1, "#4a4a4a");
+  ctx.fillStyle = rockGrad;
   ctx.beginPath();
   ctx.moveTo(W * 0.62, getGroundY(W * 0.62));
-  for (let x = W * 0.62; x <= W * 0.92; x += 4) {
+  for (let x = W * 0.62; x <= W * 0.92; x += 3) {
     const y = getGroundY(x);
     if (y < H * 0.45) ctx.lineTo(x, y);
     else ctx.lineTo(x, H * 0.45);
@@ -432,70 +490,94 @@ function drawScene(env) {
   ctx.closePath();
   ctx.fill();
 
-  // Neu al cim
+  /* neu al cim */
   if (env.temp < 10) {
-    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    const snowAmount = Math.min(1, (10 - env.temp) / 15);
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.7 + snowAmount * 0.3})`;
     ctx.beginPath();
-    ctx.moveTo(W * 0.72, getGroundY(W * 0.72));
-    for (let x = W * 0.72; x <= W * 0.84; x += 3) {
+    ctx.moveTo(W * 0.7, getGroundY(W * 0.7));
+    for (let x = W * 0.7; x <= W * 0.86; x += 2) {
       const y = getGroundY(x);
-      if (y < H * 0.30) ctx.lineTo(x, y - 1);
+      if (y < H * 0.32) {
+        const dip = Math.sin(x * 0.08) * 2;
+        ctx.lineTo(x, y - 1 + dip);
+      }
     }
-    ctx.lineTo(W * 0.84, H * 0.30);
-    ctx.lineTo(W * 0.72, H * 0.30);
+    ctx.lineTo(W * 0.86, H * 0.32);
+    ctx.lineTo(W * 0.7, H * 0.32);
     ctx.closePath();
     ctx.fill();
   }
 
-  // Riu baixant de la muntanya cap al mar
-  ctx.strokeStyle = "#5fb8e8";
-  ctx.lineWidth = 4;
+  /* ---------- RIU ---------- */
+  ctx.strokeStyle = "rgba(120, 200, 240, 0.9)";
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(W * 0.72, getGroundY(W * 0.72) + 5);
-  ctx.quadraticCurveTo(W * 0.6, GROUND_LEVEL - 30,
-                        W * 0.48, GROUND_LEVEL - 4);
-  ctx.lineTo(W * 0.42, SEA_LEVEL);
+  ctx.bezierCurveTo(
+    W * 0.65, GROUND_LEVEL - 50,
+    W * 0.55, GROUND_LEVEL - 20,
+    W * 0.43, SEA_LEVEL - 2
+  );
   ctx.stroke();
-
-  // Aqüífer (capa subterrània)
-  ctx.fillStyle = "rgba(80, 130, 170, 0.35)";
+  /* contorn del riu */
+  ctx.strokeStyle = "rgba(80, 160, 200, 0.5)";
+  ctx.lineWidth = 7;
+  ctx.globalCompositeOperation = "destination-over";
   ctx.beginPath();
-  ctx.moveTo(W * 0.42, H - 20);
-  ctx.lineTo(W, H - 20);
+  ctx.moveTo(W * 0.72, getGroundY(W * 0.72) + 5);
+  ctx.bezierCurveTo(
+    W * 0.65, GROUND_LEVEL - 50,
+    W * 0.55, GROUND_LEVEL - 20,
+    W * 0.43, SEA_LEVEL - 2
+  );
+  ctx.stroke();
+  ctx.globalCompositeOperation = "source-over";
+
+  /* ---------- AQÜÍFER ---------- */
+  const aqGrad = ctx.createLinearGradient(0, H - 30, 0, H);
+  aqGrad.addColorStop(0, "rgba(100, 160, 200, 0.45)");
+  aqGrad.addColorStop(1, "rgba(60, 110, 150, 0.6)");
+  ctx.fillStyle = aqGrad;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.42, H - 22);
+  for (let x = W * 0.42; x <= W; x += 8) {
+    ctx.lineTo(x, H - 22 + Math.sin(x * 0.04) * 2);
+  }
   ctx.lineTo(W, H);
   ctx.lineTo(W * 0.42, H);
   ctx.closePath();
   ctx.fill();
 
-  // Línia freàtica
-  ctx.strokeStyle = "rgba(140, 200, 240, 0.5)";
-  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = "rgba(150, 210, 245, 0.6)";
+  ctx.setLineDash([5, 5]);
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(W * 0.42, H - 20);
-  ctx.lineTo(W, H - 20);
+  ctx.moveTo(W * 0.42, H - 22);
+  ctx.lineTo(W, H - 22);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Vegetació: arbres
+  /* ---------- ARBRES ---------- */
   for (const tree of trees) {
-    drawTree(tree.x, tree.y, tree.size);
+    drawTree(tree.x, tree.y, tree.size, tree.seed);
   }
 
-  // Etiquetes
-  ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
-  ctx.font = "12px sans-serif";
+  /* ---------- ETIQUETES ---------- */
+  ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+  ctx.font = "11px -apple-system, 'Segoe UI', sans-serif";
   ctx.fillText("OCEÀ", W * 0.18, SEA_LEVEL + 50);
-  ctx.fillText("AQÜÍFER", W * 0.7, H - 6);
-  ctx.fillText("CONDENSACIÓ →  NÚVOLS", W * 0.35, CLOUD_BASE - 10);
-  ctx.fillText("☀ EVAPORACIÓ", W * 0.05, SEA_LEVEL - 6);
-  ctx.fillText("PRECIPITACIÓ", W * 0.6, CLOUD_BASE + 60);
-  ctx.fillText("🌳 TRANSPIRACIÓ", W * 0.5, GROUND_LEVEL - 60);
-  ctx.fillText("ESCORRENTIA", W * 0.43, GROUND_LEVEL - 10);
-  ctx.fillText("INFILTRACIÓ ↓", W * 0.78, GROUND_LEVEL - 4);
+  ctx.fillText("AQÜÍFER", W * 0.72, H - 7);
+  ctx.fillText("☁ CONDENSACIÓ", W * 0.36, CLOUD_BASE - 14);
+  ctx.fillText("☀ EVAPORACIÓ", W * 0.05, SEA_LEVEL - 8);
+  ctx.fillText("PRECIPITACIÓ", W * 0.6, CLOUD_BASE + 70);
+  ctx.fillText("🌳 TRANSPIRACIÓ", W * 0.48, GROUND_LEVEL - 70);
+  ctx.fillText("ESCORRENTIA", W * 0.43, GROUND_LEVEL - 12);
+  ctx.fillText("INFILTRACIÓ ↓", W * 0.78, GROUND_LEVEL - 6);
 }
 
-/* ---------- Arbres ---------- */
+/* ---------- ARBRES ---------- */
 const trees = [];
 function initTrees() {
   trees.length = 0;
@@ -504,29 +586,47 @@ function initTrees() {
     const x = W * xn;
     const y = getGroundY(x);
     if (y < SEA_LEVEL - 5) {
-      trees.push({ x, y, size: 12 + Math.random() * 8 });
+      trees.push({
+        x, y,
+        size: 13 + Math.random() * 7,
+        seed: Math.random() * 1000,
+      });
     }
   }
 }
 
-function drawTree(x, y, s) {
-  // Tronc
-  ctx.fillStyle = "#5a3a1a";
-  ctx.fillRect(x - 1.5, y - s, 3, s);
-  // Copa
-  ctx.fillStyle = "#2e7d32";
+function drawTree(x, y, s, seed) {
+  /* ombra */
+  ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
   ctx.beginPath();
-  ctx.arc(x, y - s, s * 0.7, 0, 2 * Math.PI);
+  ctx.ellipse(x, y + 1, s * 0.7, 2, 0, 0, 2 * Math.PI);
   ctx.fill();
-  ctx.fillStyle = "#388e3c";
+  /* tronc amb gradient */
+  const trGrad = ctx.createLinearGradient(x - 2, 0, x + 2, 0);
+  trGrad.addColorStop(0, "#3a2510");
+  trGrad.addColorStop(0.5, "#6a4520");
+  trGrad.addColorStop(1, "#3a2510");
+  ctx.fillStyle = trGrad;
+  ctx.fillRect(x - 1.5, y - s * 0.9, 3, s * 0.9);
+
+  /* copa - múltiples blobs */
+  const cy = y - s;
+  ctx.fillStyle = "#2e6e2e";
   ctx.beginPath();
-  ctx.arc(x - s * 0.4, y - s + 2, s * 0.5, 0, 2 * Math.PI);
-  ctx.arc(x + s * 0.4, y - s + 2, s * 0.5, 0, 2 * Math.PI);
+  ctx.arc(x, cy, s * 0.75, 0, 2 * Math.PI);
+  ctx.arc(x - s * 0.5, cy + 3, s * 0.55, 0, 2 * Math.PI);
+  ctx.arc(x + s * 0.5, cy + 3, s * 0.55, 0, 2 * Math.PI);
+  ctx.arc(x, cy - s * 0.3, s * 0.5, 0, 2 * Math.PI);
+  ctx.fill();
+  /* il·luminació */
+  ctx.fillStyle = "rgba(120, 200, 100, 0.5)";
+  ctx.beginPath();
+  ctx.arc(x - s * 0.3, cy - s * 0.2, s * 0.35, 0, 2 * Math.PI);
   ctx.fill();
 }
 
 /* =========================================================
-   ENTORN — paràmetres ambientals derivats dels controls
+   ENTORN — paràmetres ambientals
    ========================================================= */
 
 function computeEnv() {
@@ -539,36 +639,20 @@ function computeEnv() {
   const ea = es * RH / 100;
   const Td = dewPoint(T, RH);
   const Lv = latentHeat(T);
-  // Radiació neta diària MJ/m²/dia ≈ sol(W/m²) * 0.0864 * 0.7
   const Rn = sol * 0.0864 * 0.65;
   const ET = penmanET(T, RH, u, Rn);
 
-  // Probabilitat d'evaporació de cada partícula d'aigua per pas
-  // Escalat heurístic per a la simulació visual
   const evapProb = Math.max(0, ET * 0.0008
                               + (es - ea) * 0.02
                               + u * 0.0008
                               + Math.max(0, sol - 200) * 0.00002);
 
-  // Pot condensar si HR alta o T baixa als núvols
   const canCondense = RH > 40 || T < 15;
-
-  // Coalescència (creixement de gota dins el núvol)
   const coalescence = 0.3 + RH / 200 + (sol > 800 ? 0.3 : 0);
-
-  // Probabilitat de precipitar
   const precipProb = (RH / 100) * (0.5 + Math.max(0, (15 - T) / 30));
-
-  // Flotabilitat tèrmica: més calor → més empenta cap amunt
   const buoyancy = 0.5 + (T + 10) / 50 + sol / 2000;
-
-  // Vent (positiu = cap a la dreta, cap a les muntanyes)
   const windVec = u * 0.15;
-
-  // Corrent superficial de l'oceà
   const surfaceCurrent = u * 0.05;
-
-  // "Calidesa" de la llum del cel
   const warmth = Math.min(1, Math.max(0, (T - 5) / 30));
 
   return {
@@ -614,17 +698,15 @@ function updateUI() {
 }
 
 function emitTranspiration(dt) {
-  // Probabilitat que un arbre emeti una partícula de vapor (transpiració)
   for (const tree of trees) {
-    if (Math.random() < 0.02 * env.evapProb * 50 * dt) {
-      // Reutilitza una partícula que estigui al mar
+    if (Math.random() < 0.012 * env.evapProb * 50 * dt) {
       const p = particles.find(p => p.state === "water" && Math.random() < 0.1);
       if (p) {
         p.x = tree.x + (Math.random() - 0.5) * 6;
         p.y = tree.y - tree.size - 2;
         p.state = "transp";
         p.vx = 0;
-        p.vy = -0.4;
+        p.vy = -0.2;
       }
     }
   }
@@ -651,7 +733,6 @@ function loop(t) {
   requestAnimationFrame(loop);
 }
 
-/* Controls events */
 [ui.temp, ui.hum, ui.wind, ui.sol, ui.speed].forEach(el => {
   el.addEventListener("input", () => updateUI());
 });
@@ -661,12 +742,11 @@ ui.reset.addEventListener("click", () => {
   ui.hum.value = 60;
   ui.wind.value = 3;
   ui.sol.value = 800;
-  ui.speed.value = 1;
+  ui.speed.value = 0.4;
   init();
   updateUI();
 });
 
-/* Arrencada */
 init();
 updateUI();
 requestAnimationFrame(loop);
