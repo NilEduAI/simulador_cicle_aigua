@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Simulador del Cicle de l'Aigua · Física i Fisicoquímica</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<header class="hero">
+  <h1>💧 Simulador del Cicle de l'Aigua</h1>
+  <p class="subtitle">
+    Una exploració interactiva dels fonaments físics i fisicoquímics
+    que governen el moviment de l'aigua a la Terra.
+  </p>
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="sim">Simulador</button>
+    <button class="tab-btn" data-tab="evap">Evaporació</button>
+    <button class="tab-btn" data-tab="cond">Condensació</button>
+    <button class="tab-btn" data-tab="prec">Precipitació</button>
+    <button class="tab-btn" data-tab="infil">Infiltració</button>
+    <button class="tab-btn" data-tab="esco">Escorrentia</button>
+    <button class="tab-btn" data-tab="trans">Transpiració</button>
+    <button class="tab-btn" data-tab="energy">Balanç energètic</button>
+    <button class="tab-btn" data-tab="glossary">Glossari</button>
+  </nav>
+</header>
+
+<main>
+
+<!-- ============== SIMULADOR ============== -->
+<section id="sim" class="tab-panel active">
+  <div class="sim-wrapper">
+    <canvas id="cycleCanvas" width="1100" height="620"></canvas>
+
+    <aside class="controls">
+      <h3>🎛️ Controls</h3>
+
+      <label>
+        Temperatura ambient: <span id="tempVal">20</span> °C
+        <input type="range" id="temp" min="-10" max="45" value="20" step="1"/>
+      </label>
+
+      <label>
+        Humitat relativa: <span id="humVal">60</span> %
+        <input type="range" id="hum" min="0" max="100" value="60" step="1"/>
+      </label>
+
+      <label>
+        Velocitat del vent: <span id="windVal">3</span> m/s
+        <input type="range" id="wind" min="0" max="20" value="3" step="1"/>
+      </label>
+
+      <label>
+        Radiació solar: <span id="solVal">800</span> W/m²
+        <input type="range" id="sol" min="0" max="1361" value="800" step="10"/>
+      </label>
+
+      <label>
+        Velocitat simulació: <span id="speedVal">1.0</span>×
+        <input type="range" id="speed" min="0.1" max="5" value="1" step="0.1"/>
+      </label>
+
+      <button id="resetBtn">↻ Reiniciar</button>
+      <button id="pauseBtn">⏸ Pausa</button>
+
+      <h3>📊 Mesures en temps real</h3>
+      <ul class="metrics">
+        <li>Pressió de vapor saturació: <b id="esVal">–</b> kPa</li>
+        <li>Pressió de vapor actual: <b id="eaVal">–</b> kPa</li>
+        <li>Punt de rosada (T<sub>d</sub>): <b id="tdVal">–</b> °C</li>
+        <li>Taxa d'evaporació (ET): <b id="etVal">–</b> mm/dia</li>
+        <li>Energia per evaporar 1 kg: <b id="lvVal">–</b> kJ</li>
+        <li>Partícules actives: <b id="partVal">0</b></li>
+      </ul>
+    </aside>
+  </div>
+
+  <div class="info-card">
+    <h2>Com funciona el simulador?</h2>
+    <p>
+      Cada partícula blava representa una <b>molècula d'aigua</b> (o, més
+      realísticament, un paquet de molècules) seguint una trajectòria
+      possible dins el cicle hidrològic. La seva fase i comportament
+      depenen dels paràmetres físics que pots ajustar:
+    </p>
+    <ul>
+      <li>
+        <b>Temperatura</b> controla l'<i>energia cinètica mitjana</i>
+        de les molècules (k<sub>B</sub>T) i, per tant, la probabilitat
+        que escapin de la superfície líquida.
+      </li>
+      <li>
+        <b>Humitat relativa</b> determina com de saturat està l'aire.
+        Quan HR → 100 % el flux d'evaporació s'iguala amb el de
+        condensació (equilibri dinàmic).
+      </li>
+      <li>
+        <b>Vent</b> renova la capa límit i evita la saturació local,
+        accelerant l'evaporació (terme aerodinàmic de la fórmula de
+        Penman).
+      </li>
+      <li>
+        <b>Radiació solar</b> aporta el flux energètic R<sub>n</sub>
+        que alimenta el calor latent de vaporització L<sub>v</sub>.
+      </li>
+    </ul>
+    <p>
+      Mou els controls i observa com canvien les taxes a la dreta i el
+      flux de partícules a la pantalla. Tots els valors mostrats es
+      calculen amb fórmules reals (Magnus-Tetens, Clausius-Clapeyron,
+      Penman) que trobaràs explicades a les pestanyes següents.
+    </p>
+  </div>
+</section>
+
+
+<!-- ============== EVAPORACIÓ ============== -->
+<section id="evap" class="tab-panel">
+  <h2>☀️ Evaporació — quan l'aigua escapa cap a l'atmosfera</h2>
+
+  <h3>1. Què passa a escala molecular</h3>
+  <p>
+    En un líquid, les molècules d'H₂O estan unides per <b>ponts
+    d'hidrogen</b> (≈ 20 kJ/mol). Cada molècula té una energia
+    cinètica que segueix una <b>distribució de Maxwell-Boltzmann</b>:
+    a una mateixa temperatura, algunes molècules són ràpides i altres
+    lentes. Només les que es troben prop de la superfície i amb
+    energia superior a l'energia de cohesió poden trencar els ponts
+    d'hidrogen i passar a fase vapor.
+  </p>
+  <p>
+    Per això l'evaporació <b>refreda</b> el líquid restant: les
+    molècules més energètiques se'n van i la temperatura mitjana
+    (proporcional a ½mv̄²) baixa. És el fonament del suor humà.
+  </p>
+
+  <h3>2. Energia: calor latent de vaporització</h3>
+  <p>
+    Per convertir 1 kg d'aigua líquida a vapor a 100 °C cal
+    aportar <b>L<sub>v</sub> = 2257 kJ/kg</b>. A 20 °C el valor
+    augmenta a ~2453 kJ/kg perquè cal trencar més ponts d'hidrogen.
+    Aquesta energia <i>no</i> augmenta la temperatura: és <b>calor
+    latent</b>, emmagatzemada en els enllaços trencats.
+  </p>
+  <p class="formula">
+    L<sub>v</sub>(T) ≈ 2500.8 − 2.36·T + 0.0016·T² − 0.00006·T³ &nbsp;
+    (kJ/kg, T en °C)
+  </p>
+
+  <h3>3. Pressió de vapor de saturació — Clausius-Clapeyron</h3>
+  <p>
+    A cada temperatura existeix una pressió màxima de vapor que
+    l'aire pot mantenir en equilibri amb l'aigua líquida. La relació
+    es deriva de la termodinàmica:
+  </p>
+  <p class="formula">
+    de<sub>s</sub>/dT = L<sub>v</sub>·e<sub>s</sub> / (R<sub>v</sub>·T²)
+  </p>
+  <p>
+    Integrant, s'obté l'<b>aproximació de Magnus-Tetens</b>, molt
+    usada en meteorologia:
+  </p>
+  <p class="formula">
+    e<sub>s</sub>(T) = 0.6108 · exp[ 17.27·T / (T + 237.3) ] &nbsp; (kPa)
+  </p>
+  <p>
+    Aquesta corba és exponencial: per cada +10 °C, e<sub>s</sub>
+    quasi es duplica. Per això l'atmosfera càlida pot contenir
+    molta més aigua (i pot generar pluges més intenses).
+  </p>
+
+  <h3>4. Humitat relativa i dèficit de saturació</h3>
+  <p>
+    La <b>humitat relativa</b> és HR = e<sub>a</sub>/e<sub>s</sub> · 100 %.
+    El <b>dèficit de saturació</b> Δe = e<sub>s</sub> − e<sub>a</sub>
+    és la "força motriu" de l'evaporació: si Δe = 0 no hi ha
+    evaporació neta (equilibri dinàmic).
+  </p>
+
+  <h3>5. La fórmula de Penman (1948)</h3>
+  <p>
+    Combina el balanç energètic i el transport aerodinàmic:
+  </p>
+  <p class="formula">
+    E = [ Δ·(R<sub>n</sub>−G) + γ·f(u)·(e<sub>s</sub>−e<sub>a</sub>) ]
+    / (Δ + γ)
+  </p>
+  <p>
+    on Δ és la pendent de la corba e<sub>s</sub>(T), γ la constant
+    psicromètrica (≈ 0.066 kPa/°C), R<sub>n</sub> la radiació neta,
+    G el flux de calor al sòl i f(u) una funció del vent. El
+    simulador en mostra el resultat com a <b>ET</b> (evapotranspiració)
+    en mm/dia.
+  </p>
+
+  <h3>6. Per què importa</h3>
+  <p>
+    L'evaporació mou ~505 000 km³ d'aigua a l'any, dels quals el 86 %
+    procedeix dels oceans. És el motor termodinàmic del cicle: el
+    Sol "destil·la" aigua dolça a partir de l'aigua salada del mar,
+    deixant les sals enrere. Sense aquest procés, la vida terrestre
+    no tindria aigua dolça disponible.
+  </p>
+</section>
+
+
+<!-- ============== CONDENSACIÓ ============== -->
+<section id="cond" class="tab-panel">
+  <h2>☁️ Condensació — la formació dels núvols</h2>
+
+  <h3>1. Refredament adiabàtic</h3>
+  <p>
+    Quan una parcel·la d'aire humit puja (per convecció, orografia o
+    fronts), s'expandeix perquè la pressió disminueix amb l'altura.
+    En expandir-se sense intercanviar calor amb l'entorn (procés
+    <b>adiabàtic</b>) fa treball contra la pressió externa i la seva
+    temperatura disminueix.
+  </p>
+  <p class="formula">
+    Gradient adiabàtic sec: Γ<sub>d</sub> = g/c<sub>p</sub> ≈ 9.8 °C/km
+  </p>
+  <p>
+    Si l'aire conté vapor, en arribar al <b>punt de rosada</b>
+    (T<sub>d</sub>) el vapor comença a condensar. La calor latent
+    alliberada redueix el refredament:
+  </p>
+  <p class="formula">
+    Gradient adiabàtic humit: Γ<sub>m</sub> ≈ 4–7 °C/km
+  </p>
+
+  <h3>2. Nucleació heterogènia</h3>
+  <p>
+    Per què l'aigua no condensa espontàniament en aire pur? Perquè
+    una gota molt petita té una pressió de vapor d'equilibri més
+    alta a causa de la <b>tensió superficial</b> (efecte Kelvin):
+  </p>
+  <p class="formula">
+    ln(e/e<sub>s</sub>) = 2σM / (ρRTr)
+  </p>
+  <p>
+    A radi r → 0, e/e<sub>s</sub> → ∞: caldria una sobresaturació
+    enorme. Per això la natura aprofita <b>nuclis de condensació</b>
+    (CCN): partícules d'aerosol (sal marina, pols, sulfats, fum) de
+    0.1–1 µm sobre les quals la gota es forma amb facilitat. Amb
+    aerosols hidrofílics i amb sals, la pressió necessària baixa
+    (efecte Raoult), donant la <b>teoria de Köhler</b>.
+  </p>
+
+  <h3>3. Punt de rosada</h3>
+  <p>
+    És la temperatura a la qual cal refredar l'aire perquè es
+    saturi (HR = 100 %), mantenint constant la pressió de vapor.
+    El simulador el calcula amb la inversa de Magnus:
+  </p>
+  <p class="formula">
+    T<sub>d</sub> = 237.3·α / (17.27 − α),
+    on α = ln(e<sub>a</sub>/0.6108)
+  </p>
+
+  <h3>4. Tipus de núvols i la física que els explica</h3>
+  <ul>
+    <li>
+      <b>Cumulus</b>: convecció tèrmica. Aire calent puja en bombolles
+      → núvol amb base plana (nivell de condensació) i cims que creixen
+      mentre hi hagi flotabilitat positiva.
+    </li>
+    <li>
+      <b>Estratus</b>: refredament radiatiu o ascens forçat suau →
+      capes horitzontals.
+    </li>
+    <li>
+      <b>Cirrus</b>: a 7–13 km, T &lt; −40 °C, formats per <b>cristalls
+      de gel</b>. El vapor sublima directament sobre nuclis de gel.
+    </li>
+  </ul>
+
+  <h3>5. Per què és essencial</h3>
+  <p>
+    Sense condensació no hi hauria pluja. A més, els núvols reflecteixen
+    radiació solar (albedo ≈ 0.5–0.9), regulen el clima i transporten
+    energia: cada kg d'aigua que condensa allibera els mateixos ~2400
+    kJ que va absorbir en evaporar, però potencialment a milers de km
+    del seu origen.
+  </p>
+</section>
+
+
+<!-- ============== PRECIPITACIÓ ============== -->
+<section id="prec" class="tab-panel">
+  <h2>🌧️ Precipitació — del núvol a terra</h2>
+
+  <h3>1. Per què les gotes del núvol no cauen al principi</h3>
+  <p>
+    Una gota microscòpica (radi ~10 µm) cau a una velocitat terminal
+    de només ~1 cm/s segons la <b>llei de Stokes</b>:
+  </p>
+  <p class="formula">
+    v<sub>t</sub> = 2(ρ<sub>aigua</sub> − ρ<sub>aire</sub>)gr² / (9η)
+  </p>
+  <p>
+    Els corrents ascendents dins el núvol (1–10 m/s) la mantenen
+    suspesa. Cal que la gota creixi fins a ~0.1 mm per començar a
+    caure.
+  </p>
+
+  <h3>2. Dos mecanismes de creixement</h3>
+  <p>
+    <b>(a) Procés de col·lisió-coalescència</b> (núvols càlids,
+    tropicals): les gotes més grans cauen més ràpid, xoquen amb
+    petites i creixen. Domina quan T &gt; 0 °C i l'extensió
+    vertical del núvol és gran.
+  </p>
+  <p>
+    <b>(b) Procés de Bergeron-Findeisen</b> (núvols freds, latituds
+    mitjanes i altes): coexisteixen cristalls de gel i gotes
+    sobrerefredades. Com que <i>e<sub>s</sub> sobre el gel &lt; e<sub>s</sub>
+    sobre el líquid</i>, les molècules migren de les gotes als
+    cristalls, que creixen ràpidament fins a caure com a neu o,
+    si es fonen, com a pluja.
+  </p>
+
+  <h3>3. Tipus de precipitació segons el perfil tèrmic</h3>
+  <ul>
+    <li><b>Pluja</b>: tota la columna T &gt; 0 °C.</li>
+    <li><b>Neu</b>: tota la columna T ≤ 0 °C.</li>
+    <li>
+      <b>Aiguaneu / pluja gelada</b>: capa freda a baix sota una
+      càlida (inversió tèrmica). Les gotes es refreden per sota
+      de 0 °C però resten líquides → gelen en impactar.
+    </li>
+    <li>
+      <b>Calamarsa / pedra</b>: cumulonimbus amb forts corrents
+      ascendents. Una llavor de gel és transportada amunt i avall
+      repetidament, agregant capes de gel; quan supera la sustentació
+      cau. Pot arribar a mides &gt; 10 cm.
+    </li>
+  </ul>
+
+  <h3>4. Distribució de mides i intensitat (Marshall-Palmer)</h3>
+  <p class="formula">
+    N(D) = N₀ · exp(−ΛD)
+  </p>
+  <p>
+    Descriu el nombre de gotes de diàmetre D per m³. Útil per a
+    radars meteorològics, que mesuren la <b>reflectivitat Z</b>
+    (proporcional a Σ D⁶), i relacionen amb la taxa de pluja R:
+  </p>
+  <p class="formula">
+    Z = a · R<sup>b</sup> &nbsp; (Marshall-Palmer: a=200, b=1.6)
+  </p>
+
+  <h3>5. Velocitat terminal d'una gota de pluja</h3>
+  <p>
+    Per gotes &gt; 1 mm Stokes ja no s'aplica (Reynolds alt). Una
+    gota de 2 mm cau a ~6 m/s, una de 5 mm a ~9 m/s. Per damunt
+    de ~5 mm, la gota es deforma i es trenca per inestabilitat
+    aerodinàmica (Rayleigh-Taylor).
+  </p>
+</section>
+
+
+<!-- ============== INFILTRACIÓ ============== -->
+<section id="infil" class="tab-panel">
+  <h2>🌱 Infiltració — l'aigua entra al sòl</h2>
+
+  <h3>1. El sòl com a medi porós</h3>
+  <p>
+    Un sòl típic té entre un 30 % i un 60 % de <b>porositat</b>
+    (volum de buits/volum total). Els porus poden estar plens
+    d'aire, d'aigua o d'una mescla. Com l'aigua omple els porus
+    determina si parlem d'<b>insaturat</b> (parcial) o
+    <b>saturat</b> (tots plens).
+  </p>
+
+  <h3>2. Llei de Darcy</h3>
+  <p>
+    Per a flux saturat, el cabal volumètric per unitat de superfície
+    és:
+  </p>
+  <p class="formula">
+    q = −K · dh/dz
+  </p>
+  <p>
+    on <b>K</b> és la <i>conductivitat hidràulica</i> (m/s) i
+    dh/dz el gradient de càrrega hidràulica. Per a sorra, K ≈
+    10⁻⁴ m/s; per a argila, K ≈ 10⁻⁹ m/s (5 ordres de magnitud).
+    Per això la mateixa pluja produeix infiltració profunda en
+    sorrals i escorrentia superficial en sòls argilosos.
+  </p>
+
+  <h3>3. Forces que mouen l'aigua subterrània</h3>
+  <ul>
+    <li>
+      <b>Gravetat</b>: empeny l'aigua cap avall (potencial
+      gravitatori ψ<sub>g</sub> = ρgz).
+    </li>
+    <li>
+      <b>Capil·laritat</b>: les forces d'adhesió entre l'aigua i les
+      partícules del sòl creen un potencial matricial negatiu (ψ<sub>m</sub>).
+      Llei de Jurin: h = 2σcosθ/(ρgr). En porus petits (argila), pot
+      pujar &gt; 1 m contra la gravetat.
+    </li>
+    <li>
+      <b>Pressió osmòtica</b>: en sòls salins, atrau aigua cap a
+      zones de més concentració de solut.
+    </li>
+  </ul>
+
+  <h3>4. Equació de Richards</h3>
+  <p>
+    Generalitza Darcy a sòls insaturats combinant amb la conservació
+    de la massa:
+  </p>
+  <p class="formula">
+    ∂θ/∂t = ∂/∂z [ K(θ) · (∂ψ/∂z − 1) ]
+  </p>
+  <p>
+    on θ és el contingut volumètric d'aigua. És fortament no lineal
+    perquè K depèn de θ. És la base de tots els models hidrològics
+    moderns.
+  </p>
+
+  <h3>5. Recàrrega d'aqüífers</h3>
+  <p>
+    L'aigua que travessa la <b>zona no saturada</b> arriba al
+    <b>nivell freàtic</b>, on omple un aqüífer (formació geològica
+    permeable). Els aqüífers contenen el 30 % de l'aigua dolça
+    mundial (els glaços en tenen el 69 %, els llacs i rius només
+    el 0.3 %).
+  </p>
+  <p>
+    El temps de residència en un aqüífer pot anar de dies (al·luvial)
+    a milions d'anys (aqüífers confinats profunds com el Nubià al
+    Sàhara).
+  </p>
+</section>
+
+
+<!-- ============== ESCORRENTIA ============== -->
+<section id="esco" class="tab-panel">
+  <h2>🏞️ Escorrentia — rius i transport superficial</h2>
+
+  <h3>1. Quan apareix l'escorrentia superficial</h3>
+  <p>
+    Quan la intensitat de pluja <i>i</i> supera la capacitat
+    d'infiltració <i>f</i> del sòl, l'aigua s'acumula a la
+    superfície i comença a fluir per gravetat seguint el pendent
+    topogràfic. És el mecanisme <b>Hortonià</b>.
+  </p>
+  <p>
+    En sòls ja saturats per pluges prèvies, qualsevol aportació
+    addicional escorre: mecanisme <b>de Dunne</b> (saturació).
+  </p>
+
+  <h3>2. Equació de Manning</h3>
+  <p>
+    Per a canals oberts, la velocitat mitjana del corrent ve donada
+    per:
+  </p>
+  <p class="formula">
+    v = (1/n) · R<sub>h</sub><sup>2/3</sup> · S<sup>1/2</sup>
+  </p>
+  <p>
+    on <b>n</b> és el coeficient de rugositat de Manning (0.01 per
+    a canals llisos, 0.05 per a rius amb vegetació), R<sub>h</sub>
+    el radi hidràulic (àrea/perímetre mullat) i S el pendent.
+  </p>
+
+  <h3>3. Erosió i transport de sediments</h3>
+  <p>
+    L'aigua que flueix transfereix energia cinètica al llit del riu.
+    La <b>tensió de cisallament</b> τ = ρgRS determina si una
+    partícula pot ser mobilitzada. La velocitat crítica (Hjulström,
+    Shields) depèn de la mida del gra. Aquest procés esculpeix la
+    superfície del planeta al llarg de milions d'anys.
+  </p>
+
+  <h3>4. Hidrograma d'una conca</h3>
+  <p>
+    La resposta d'un riu a una pluja segueix un <b>hidrograma</b>
+    amb pujada ràpida (flux superficial), pic, i caiguda més lenta
+    (flux base subterrani). El temps de concentració depèn de la
+    forma, mida i pendent de la conca.
+  </p>
+
+  <h3>5. Importància</h3>
+  <p>
+    Els rius transporten anualment ~40 000 km³ d'aigua dels
+    continents als oceans, tancant el bucle del cicle. També
+    transporten ~20·10⁹ tones de sediments i nutrients essencials
+    per als ecosistemes marins costaners.
+  </p>
+</section>
+
+
+<!-- ============== TRANSPIRACIÓ ============== -->
+<section id="trans" class="tab-panel">
+  <h2>🌳 Transpiració — l'aigua dins de les plantes</h2>
+
+  <h3>1. Continu sòl–planta–atmosfera</h3>
+  <p>
+    Les plantes són "bombes" passives que mouen aigua des de les
+    arrels fins a les fulles, on s'evapora pels <b>estomes</b>.
+    L'energia ve, en últim terme, del Sol via el gradient de
+    potencial hídric:
+  </p>
+  <p class="formula">
+    ψ<sub>sòl</sub> (≈ −0.03 MPa) → ψ<sub>arrel</sub> → ψ<sub>tija</sub>
+    → ψ<sub>fulla</sub> → ψ<sub>aire</sub> (≈ −100 MPa a HR 50 %)
+  </p>
+
+  <h3>2. Teoria de la tensió-cohesió (Dixon-Joly, 1894)</h3>
+  <p>
+    Quan l'aigua s'evapora a les fulles, genera una <b>tensió
+    negativa</b> (pressió per sota de zero) al xilema. La forta
+    <b>cohesió</b> de les molècules d'aigua (ponts d'hidrogen) i
+    l'<b>adhesió</b> a les parets dels conductes permeten que la
+    columna d'aigua resisteixi la tensió i pugi fins a 100 m a les
+    seqüoies sense trencar-se (cavitació).
+  </p>
+
+  <h3>3. Estomes: regulació activa</h3>
+  <p>
+    Els estomes són porus a l'epidermis foliar envoltats de cèl·lules
+    oclusives. Quan aquestes acumulen K⁺ i sucres, l'aigua entra per
+    osmosi, s'inflen i obren el porus. La planta intercanvia llavors
+    CO₂ (entrada per fotosíntesi) per H₂O (sortida per transpiració).
+    És un compromís: més obertura = més fotosíntesi però més pèrdua
+    d'aigua.
+  </p>
+
+  <h3>4. Magnituds</h3>
+  <p>
+    Una alzina adulta pot transpirar 200–500 L/dia. A escala global,
+    la <b>transpiració</b> aporta uns 32 000 km³/any, més de la
+    meitat de tota l'evapotranspiració continental. Per això la
+    desforestació altera el cicle hidrològic local: menys
+    transpiració → menys humitat atmosfèrica → menys pluja.
+  </p>
+
+  <h3>5. Eficiència d'ús de l'aigua</h3>
+  <p>
+    Es defineix com WUE = CO₂ fixat / H₂O transpirat. Plantes C₄
+    (blat de moro, canya de sucre) i CAM (cactus, pinyes) tenen WUE
+    molt més alta que les C₃ (≈ 4× i ≈ 10× respectivament) gràcies
+    a adaptacions bioquímiques que separen captació de CO₂ i
+    fotosíntesi en l'espai (C₄) o el temps (CAM).
+  </p>
+</section>
+
+
+<!-- ============== BALANÇ ENERGÈTIC ============== -->
+<section id="energy" class="tab-panel">
+  <h2>⚡ Balanç energètic — el motor del cicle</h2>
+
+  <h3>1. La radiació solar com a única font</h3>
+  <p>
+    El Sol entrega a la part alta de l'atmosfera ~1361 W/m²
+    (constant solar). Mitjana global sobre superfície terrestre:
+    ~340 W/m². D'aquests:
+  </p>
+  <ul>
+    <li>30 % reflectit (albedo planetari): núvols, gel, deserts.</li>
+    <li>20 % absorbit per l'atmosfera.</li>
+    <li>50 % absorbit per la superfície (oceans, sòls).</li>
+  </ul>
+
+  <h3>2. Balanç a la superfície</h3>
+  <p class="formula">
+    R<sub>n</sub> = (1−α)·R<sub>s</sub> + L<sub>↓</sub> − L<sub>↑</sub>
+    = H + LE + G
+  </p>
+  <p>
+    On R<sub>n</sub> és la radiació neta, α l'albedo, L els fluxos
+    infrarojos, <b>H</b> el calor sensible (escalfa l'aire), <b>LE</b>
+    el calor latent (evapora aigua) i <b>G</b> el calor cap al sòl.
+    La <b>partició entre H i LE</b> és clau: sobre l'oceà LE ≈ 90 %
+    de R<sub>n</sub>; sobre un desert, H pot ser 90 %.
+  </p>
+
+  <h3>3. Raó de Bowen</h3>
+  <p class="formula">
+    B = H / LE
+  </p>
+  <p>
+    B &lt; 1 a oceans, prats humits, boscos; B &gt; 10 a deserts.
+    És un indicador de "com s'inverteix" l'energia solar disponible.
+  </p>
+
+  <h3>4. Transport meridional de calor</h3>
+  <p>
+    L'equador rep més energia de la que emet; els pols, el contrari.
+    L'atmosfera i els oceans transporten calor cap als pols (~5
+    PW = 5·10¹⁵ W cadascun). Una part molt important d'aquest
+    transport es fa en forma de <b>calor latent</b>: el vapor d'aigua
+    transporta energia "amagada" que s'allibera en condensar lluny
+    de l'origen. Aquest mecanisme manté habitable la major part del
+    planeta.
+  </p>
+
+  <h3>5. Magnituds globals del cicle (aproximades)</h3>
+  <table>
+    <tr><th>Procés</th><th>Volum (km³/any)</th></tr>
+    <tr><td>Evaporació oceànica</td><td>434 000</td></tr>
+    <tr><td>Evaporació continental</td><td>71 000</td></tr>
+    <tr><td>Precipitació oceànica</td><td>398 000</td></tr>
+    <tr><td>Precipitació continental</td><td>107 000</td></tr>
+    <tr><td>Escorrentia rius → oceà</td><td>36 000</td></tr>
+    <tr><td>Total reciclat</td><td>~505 000</td></tr>
+  </table>
+  <p>
+    Les diferències (P_oceà &lt; E_oceà i P_terra &gt; E_terra) es
+    compensen amb els 36 000 km³ que els rius retornen al mar:
+    així es tanca el cicle.
+  </p>
+</section>
+
+
+<!-- ============== GLOSSARI ============== -->
+<section id="glossary" class="tab-panel">
+  <h2>📚 Glossari fisicoquímic</h2>
+  <dl>
+    <dt>Calor latent (L)</dt>
+    <dd>Energia per unitat de massa absorbida o alliberada en un
+        canvi de fase a T constant. L<sub>v</sub> = 2257 kJ/kg
+        (vaporització a 100 °C); L<sub>f</sub> = 334 kJ/kg (fusió).</dd>
+
+    <dt>Capil·laritat</dt>
+    <dd>Ascens d'un líquid en un tub estret per equilibri entre
+        tensió superficial, adhesió i gravetat. Llei de Jurin:
+        h = 2σcosθ/(ρgr).</dd>
+
+    <dt>Coeficient de difusió</dt>
+    <dd>D del vapor d'aigua a l'aire ≈ 2.5·10⁻⁵ m²/s a 25 °C.
+        Determina la velocitat amb què el vapor s'allunya de la
+        superfície evaporant.</dd>
+
+    <dt>Conductivitat hidràulica (K)</dt>
+    <dd>Facilitat amb què un sòl deixa passar aigua. Depèn de la
+        mida i connectivitat dels porus.</dd>
+
+    <dt>Constant psicromètrica (γ)</dt>
+    <dd>γ = c<sub>p</sub>·P / (ε·L<sub>v</sub>) ≈ 0.066 kPa/°C.
+        Relaciona el dèficit higromètric amb la diferència T<sub>seca</sub>−T<sub>humida</sub>.</dd>
+
+    <dt>Equilibri dinàmic</dt>
+    <dd>Estat amb fluxos macroscòpics nuls però activitat molecular
+        contínua. A HR 100 % evaporació = condensació.</dd>
+
+    <dt>Nuclis de condensació (CCN)</dt>
+    <dd>Partícules d'aerosol (0.1–1 µm) que faciliten la formació
+        de gotes evitant la sobresaturació elevada.</dd>
+
+    <dt>Pont d'hidrogen</dt>
+    <dd>Interacció dipol-dipol forta entre un H δ⁺ d'una molècula
+        i un O δ⁻ d'una altra. Explica el punt d'ebullició anormal
+        de l'aigua (100 °C, vs. −60 °C esperat per la massa molecular).</dd>
+
+    <dt>Potencial hídric (ψ)</dt>
+    <dd>Energia lliure de l'aigua per unitat de volum. Suma de
+        components gravitatori, matricial, osmòtic i de pressió.
+        L'aigua flueix de ψ alt a ψ baix.</dd>
+
+    <dt>Pressió de vapor (e)</dt>
+    <dd>Pressió parcial del vapor d'aigua a l'aire. Saturació
+        e<sub>s</sub> = màxim possible a temperatura donada.</dd>
+
+    <dt>Punt de rosada (T<sub>d</sub>)</dt>
+    <dd>Temperatura a la qual l'aire actual es saturaria si es
+        refredés isobàricament.</dd>
+
+    <dt>Tensió superficial (σ)</dt>
+    <dd>Energia per unitat d'àrea de la superfície líquid-vapor.
+        σ<sub>aigua</sub> ≈ 0.072 N/m a 20 °C (alta per als ponts
+        d'hidrogen).</dd>
+  </dl>
+</section>
+
+</main>
+
+<footer>
+  <p>
+    Simulador educatiu lliure (MIT). Construït amb HTML5 Canvas i JS
+    pur, sense dependències externes.<br/>
+    Les fórmules són les estàndard d'hidrologia i micrometeorologia
+    (Penman, Magnus-Tetens, Clausius-Clapeyron, Darcy, Richards,
+    Manning, Marshall-Palmer).
+  </p>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>

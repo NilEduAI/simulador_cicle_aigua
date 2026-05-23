@@ -1,0 +1,290 @@
+/* ============ Reset + base ============ */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #0a1929;
+  --bg-card: #122a3f;
+  --bg-elev: #1a3a55;
+  --text: #e6f2ff;
+  --text-dim: #9fc0d8;
+  --accent: #4fc3f7;
+  --accent-2: #81d4fa;
+  --warm: #ffb74d;
+  --green: #66bb6a;
+  --border: #234a6b;
+}
+
+body {
+  font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: linear-gradient(180deg, #061521 0%, #0a1929 100%);
+  color: var(--text);
+  line-height: 1.6;
+  min-height: 100vh;
+}
+
+/* ============ Hero / header ============ */
+.hero {
+  text-align: center;
+  padding: 2.5rem 1rem 1rem;
+  background: radial-gradient(ellipse at top, #1a3a55 0%, transparent 70%);
+}
+
+.hero h1 {
+  font-size: 2.4rem;
+  margin-bottom: 0.5rem;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.subtitle {
+  font-size: 1.1rem;
+  color: var(--text-dim);
+  max-width: 700px;
+  margin: 0 auto 1.5rem;
+}
+
+/* ============ Tabs ============ */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.tab-btn {
+  background: var(--bg-card);
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  padding: 0.55rem 1rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.92rem;
+  transition: all 0.2s;
+}
+
+.tab-btn:hover {
+  background: var(--bg-elev);
+  color: var(--text);
+}
+
+.tab-btn.active {
+  background: var(--accent);
+  color: #062234;
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+/* ============ Main + panels ============ */
+main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.tab-panel {
+  display: none;
+  animation: fadeIn 0.3s ease;
+}
+
+.tab-panel.active { display: block; }
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.tab-panel h2 {
+  font-size: 1.8rem;
+  margin-bottom: 1.2rem;
+  color: var(--accent-2);
+  border-bottom: 2px solid var(--border);
+  padding-bottom: 0.5rem;
+}
+
+.tab-panel h3 {
+  font-size: 1.2rem;
+  margin: 1.4rem 0 0.6rem;
+  color: var(--warm);
+}
+
+.tab-panel p {
+  margin-bottom: 0.9rem;
+  color: var(--text);
+}
+
+.tab-panel ul, .tab-panel ol {
+  margin: 0.5rem 0 1rem 1.5rem;
+}
+
+.tab-panel li {
+  margin-bottom: 0.4rem;
+}
+
+.tab-panel b { color: var(--accent-2); }
+.tab-panel i { color: var(--warm); }
+
+.formula {
+  background: var(--bg-card);
+  border-left: 4px solid var(--accent);
+  padding: 0.8rem 1rem;
+  margin: 0.8rem 0;
+  font-family: "Cambria Math", "Georgia", serif;
+  font-size: 1.05rem;
+  color: var(--accent-2);
+  border-radius: 0 6px 6px 0;
+}
+
+.tab-panel table {
+  width: 100%;
+  max-width: 600px;
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+
+.tab-panel th, .tab-panel td {
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.tab-panel th {
+  background: var(--bg-card);
+  color: var(--accent-2);
+}
+
+.tab-panel dl dt {
+  font-weight: 600;
+  color: var(--accent-2);
+  margin-top: 0.8rem;
+}
+
+.tab-panel dl dd {
+  margin-left: 1.2rem;
+  color: var(--text-dim);
+}
+
+/* ============ Simulator ============ */
+.sim-wrapper {
+  display: grid;
+  grid-template-columns: 1fr 280px;
+  gap: 1.2rem;
+  margin-bottom: 2rem;
+}
+
+@media (max-width: 900px) {
+  .sim-wrapper { grid-template-columns: 1fr; }
+}
+
+#cycleCanvas {
+  background: linear-gradient(180deg, #0d2742 0%, #1a4f7a 60%, #2a6b8f 100%);
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  width: 100%;
+  height: auto;
+  display: block;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+}
+
+.controls {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+}
+
+.controls h3 {
+  color: var(--accent-2);
+  margin-bottom: 0.8rem;
+  font-size: 1rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.3rem;
+}
+
+.controls h3:not(:first-child) { margin-top: 1.2rem; }
+
+.controls label {
+  display: block;
+  margin-bottom: 0.9rem;
+  font-size: 0.88rem;
+  color: var(--text-dim);
+}
+
+.controls label span {
+  color: var(--accent-2);
+  font-weight: 600;
+}
+
+.controls input[type=range] {
+  width: 100%;
+  margin-top: 0.3rem;
+  accent-color: var(--accent);
+}
+
+.controls button {
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 0.5rem 0.8rem;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-right: 0.4rem;
+  margin-bottom: 0.4rem;
+  font-size: 0.88rem;
+  transition: background 0.2s;
+}
+
+.controls button:hover {
+  background: var(--accent);
+  color: #062234;
+}
+
+.metrics {
+  list-style: none;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.metrics li {
+  padding: 0.25rem 0;
+  border-bottom: 1px dashed var(--border);
+  color: var(--text-dim);
+}
+
+.metrics b {
+  color: var(--warm);
+  font-family: "Consolas", monospace;
+}
+
+/* ============ Info card ============ */
+.info-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  margin-top: 1rem;
+}
+
+.info-card h2 {
+  color: var(--accent-2);
+  margin-bottom: 0.8rem;
+  font-size: 1.4rem;
+}
+
+.info-card ul {
+  margin-left: 1.5rem;
+}
+
+.info-card li { margin-bottom: 0.5rem; }
+
+/* ============ Footer ============ */
+footer {
+  text-align: center;
+  padding: 2rem 1rem;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+  border-top: 1px solid var(--border);
+  margin-top: 2rem;
+}
